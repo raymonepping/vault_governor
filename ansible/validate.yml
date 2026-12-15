@@ -50,16 +50,29 @@
       register: v_group
       check_mode: false
 
-    - name: Each keyholder's login is a member of the group; nobody else is
-      ansible.builtin.assert:
-        that:
-          - (item.json.auth.entity_id in v_group.json.data.member_entity_ids) == (item.item.source == 'scim')
-          - item.json.auth.token_policies == [item.item.policy] or item.json.auth.token_policies | sort == (['default', item.item.policy] | sort)
-        fail_msg: "{{ item.item.user }}: group membership or policy is not what config/story.json says"
-        quiet: true
+    # A failed assert prints its whole loop item: loop over a list without
+    # the login tokens, or they land in .build/logs/ (found 2026-12-15).
+    - name: Keep only what the membership check needs from each login
+      ansible.builtin.set_fact:
+        v_people: >-
+          {{ v_people | default([]) + [{'user': item.item.user, 'source': item.item.source,
+          'policy': item.item.policy, 'entity_id': item.json.auth.entity_id,
+          'token_policies': item.json.auth.token_policies}] }}
       loop: "{{ v_logins.results }}"
       loop_control:
         label: "{{ item.item.user }}"
+      no_log: true
+
+    - name: Each keyholder's login is a member of the group; nobody else is
+      ansible.builtin.assert:
+        that:
+          - (item.entity_id in v_group.json.data.member_entity_ids) == (item.source == 'scim')
+          - item.token_policies == [item.policy] or item.token_policies | sort == (['default', item.policy] | sort)
+        fail_msg: "{{ item.user }}: group membership or policy is not what config/story.json says"
+        quiet: true
+      loop: "{{ v_people }}"
+      loop_control:
+        label: "{{ item.user }}"
 
     - name: The group is SCIM's and has every roster member
       ansible.builtin.assert:

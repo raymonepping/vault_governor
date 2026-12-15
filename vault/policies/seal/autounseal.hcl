@@ -6,3 +6,16 @@ path "transit/encrypt/autounseal" {
 path "transit/decrypt/autounseal" {
   capabilities = ["update"]
 }
+
+# The node renews its own periodic seal token. Without these two paths the
+# token is never renewed and dies at its period, silently: every node then
+# fails to start with 403 on transit/encrypt (found 2026-12-15 after 33 days
+# off; vault_dance, vault_handshake, vault_sync and vault_pipeline had the
+# same gap).
+path "auth/token/lookup-self" {
+  capabilities = ["read"]
+}
+
+path "auth/token/renew-self" {
+  capabilities = ["update"]
+}

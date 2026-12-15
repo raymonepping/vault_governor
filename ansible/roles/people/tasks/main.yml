@@ -111,7 +111,9 @@
     body_format: json
     body:
       accessor: "{{ people_scim_old_accessor }}"
-    status_code: [204, 400, 403]
+    # 200 (with a body) seen 2026-12-15 after 33 days off; the mint below
+    # fails if the old token still counts against max_active_tokens.
+    status_code: [200, 204, 400, 403]
   when: people_scim_mint | bool and people_scim_old_accessor | length > 0
   changed_when: true
   no_log: true

@@ -503,3 +503,46 @@ The loop ends here: `make verify` 72, `make test-ui` 24, `make boundary` 66,
 The user's own run before handing over: `make clock-sync` (the VM was 5061 s
 behind after the Mac slept) and `make show-ready`: green in 126 s, console at
 <https://localhost:13901/#/overview>.
+
+## Recovery after 33 days off (2026-12-15)
+
+`make up` stopped at vault-1: its seal token on vault-s was dead
+(`transit/encrypt/autounseal: 403 permission denied, invalid token`). Every
+token here is periodic (768 h); the lab was last up on 2026-11-12.
+
+Two fixes ported from vault_pipeline (same day, same gap):
+
+- `vault/policies/seal/autounseal.hcl` gains `auth/token/lookup-self` and
+  `auth/token/renew-self`: without them a node never renews its seal token,
+  and the token dies silently at its period.
+- `make root-regen CLUSTER=seal|vault WINDOW=1`: when the Ansible token is
+  dead too, generate-root opens without a token for that one run
+  (`enable_unauthenticated_access = ["generate-root"]` plus SIGHUP), and the
+  config's exact bytes come back on every exit path. The key share is still
+  needed.
+
+The user runs the recovery (D6): `make root-regen CLUSTER=seal WINDOW=1`,
+`VGOV_ROOT_FILE=.secrets/vault/root-seal scripts/ansible.sh seal-init`,
+`make vault-seal` (applies the new policy), `make seal-token-rotate NODE=vault-N`
+for each node, `make root-revoke CLUSTER=seal`; then the same for
+`CLUSTER=vault` with `bootstrap`, and `make up`.
+
+Run notes: the seal half went through, except vault-2 and vault-3 (their
+`seal-token-rotate` was skipped), so `root-regen CLUSTER=vault WINDOW=1` hit a
+stopped vault-2 on SIGHUP and exited. The trap restored every config (checked:
+no `enable_unauthenticated_access` left, no diff). `root-regen.sh` now refuses
+WINDOW=1 before touching a config when a node is not running (also in
+vault_pipeline).
+
+Recovery finished the same day. Two more findings:
+
+- `people`: revoking the old SCIM token by accessor answered 200 with a body
+  (not 204); the task accepts 200 now. Safe: the mint right after it fails
+  if the old token still counts against `max_active_tokens`.
+- `validate.yml` leaked login tokens into `.build/logs/drift-validate.log`
+  when the membership assert failed (it prints the whole loop item). The
+  tokens were already revoked by the task before; the assert now loops over a
+  list without them (failure path checked with a fake token: not printed).
+
+Then `make roster` (chapter III had left mara out: changed=1), and
+`make doctor`: nothing wrong.
